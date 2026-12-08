@@ -46,6 +46,8 @@ export function ActiveMealCard({ meal, onScanNewPhoto }: ActiveMealCardProps) {
         <img
           src={meal.imageUrl}
           alt={meal.name}
+          decoding="async"
+          fetchPriority="high"
           onError={() => setImgError(true)}
           className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.02]"
         />

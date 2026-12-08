@@ -199,3 +199,12 @@ describe("analyzeNutritionPhoto validation & error handling", () => {
     await expect(analyzeNutritionPhoto("data:text/plain;base64,aGVsbG8=")).rejects.toThrow();
   });
 });
+
+describe("blobToOptimizedDataUrl", () => {
+  it("falls back to reading small blobs directly as data URLs", async () => {
+    const { blobToOptimizedDataUrl } = await import("./image-compress");
+    const blob = new Blob(["hello-image"], { type: "image/jpeg" });
+    const dataUrl = await blobToOptimizedDataUrl(blob);
+    expect(dataUrl.startsWith("data:image/jpeg;base64,")).toBe(true);
+  });
+});

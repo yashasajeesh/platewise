@@ -1,4 +1,4 @@
-import { useState, useRef, useId } from "react";
+import { useState, useRef, useId, useEffect } from "react";
 import { Camera, Upload, Sparkles, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import {
   Dialog,
@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/dialog";
 import { useServerFn } from "@tanstack/react-start";
 import { analyzeNutrition } from "@/lib/nutrition.functions";
+import { warmupBackendApi } from "@/lib/api-client";
+import { blobToOptimizedDataUrl } from "@/lib/image-compress";
 import type { LoggedMeal, DetectedIngredient } from "./dashboard-types";
 import { sampleThali } from "./sample-data";
 
@@ -22,6 +24,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
   const analyze = useServerFn(analyzeNutrition);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const preparedDataUrlRef = useRef<Promise<string> | null>(null);
   const inputId = useId();
 
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
@@ -58,9 +61,24 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
     }>;
   } | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      warmupBackendApi();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (previewSrc && previewSrc.startsWith("blob:")) {
+        URL.revokeObjectURL(previewSrc);
+      }
+    };
+  }, [previewSrc]);
+
   const resetState = () => {
     setPreviewSrc(null);
     setSelectedBlob(null);
+    preparedDataUrlRef.current = null;
     setIsScanning(false);
     setScanError("");
     setAnalysisResult(null);
@@ -71,6 +89,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
     setScanError("");
     setAnalysisResult(null);
     setSelectedBlob(file);
+    preparedDataUrlRef.current = blobToOptimizedDataUrl(file);
     const url = URL.createObjectURL(file);
     setPreviewSrc(url);
   };
@@ -83,6 +102,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
       const res = await fetch(sampleThali);
       const blob = await res.blob();
       setSelectedBlob(blob);
+      preparedDataUrlRef.current = blobToOptimizedDataUrl(blob);
     } catch {
       setScanError("Failed to load sample image.");
     }
@@ -95,13 +115,10 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
 
     try {
       let dataUrl: string;
-      if (selectedBlob) {
-        dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = () => reject(new Error("Failed to read image"));
-          reader.readAsDataURL(selectedBlob);
-        });
+      if (preparedDataUrlRef.current) {
+        dataUrl = await preparedDataUrlRef.current;
+      } else if (selectedBlob) {
+        dataUrl = await blobToOptimizedDataUrl(selectedBlob);
       } else if (previewSrc && previewSrc.startsWith("data:")) {
         dataUrl = previewSrc;
       } else {

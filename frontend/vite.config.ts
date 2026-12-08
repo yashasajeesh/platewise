@@ -8,6 +8,15 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  optimizeDeps: {
+    include: [
+      "lucide-react",
+      "sonner",
+      "cmdk",
+      "@tanstack/react-router",
+      "@tanstack/react-query",
+    ],
+  },
   server: {
     proxy: {
       "/api": {

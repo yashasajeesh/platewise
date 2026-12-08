@@ -1,4 +1,4 @@
-import express, { type Request, type Response } from "express";
+import express, { type Express, type Request, type Response } from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import { nutritionRouter } from "./routes/nutrition.routes.js";
@@ -6,24 +6,14 @@ import { nutritionRouter } from "./routes/nutrition.routes.js";
 // Load environment variables (.env)
 dotenv.config();
 
-const app = express();
+const app: Express = express();
+app.disable("x-powered-by");
 const port = process.env.PORT || 3001;
 
-// CORS configuration
-const allowedOrigins = process.env.FRONTEND_URL
-  ? process.env.FRONTEND_URL.split(",").map((origin) => origin.trim())
-  : ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000"];
-
+// Permissive CORS configuration to support separate Vercel frontend & Render backend
 app.use(
   cors({
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      // Allow requests with no origin (like mobile apps, curl, server-to-server) or in dev
-      if (!origin || allowedOrigins.includes("*") || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(null, true); // Permissive default to avoid cross-domain deployment blocks
-      }
-    },
+    origin: true,
     credentials: true,
   }),
 );
@@ -44,9 +34,11 @@ app.get("/", (_req: Request, res: Response) => {
 // Mount API routes
 app.use("/api", nutritionRouter);
 
-// Start server
+// Start server with keep-alive tuned for reverse proxies (Render/Vercel)
 const server = app.listen(port, () => {
   console.log(`[Platewise Backend] Server running on port ${port}`);
 });
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 export { app, server };

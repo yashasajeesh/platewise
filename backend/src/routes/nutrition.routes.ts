@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { analyzeNutritionPhoto } from "../services/nutrition.server.js";
 
-export const nutritionRouter = Router();
+export const nutritionRouter: Router = Router();
 
 // Health check endpoint
 nutritionRouter.get("/health", (_req: Request, res: Response) => {

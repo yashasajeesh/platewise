@@ -44,7 +44,7 @@ export const SALMON_BOWL_MEAL: LoggedMeal = {
   time: "12:45 PM",
   confidence: 98.4,
   imageUrl:
-    "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=75&fm=webp",
   dotColor: "#f06543",
   detectedItems: [
     {
@@ -111,7 +111,7 @@ export const INITIAL_LOGGED_MEALS: LoggedMeal[] = [
     time: "8:15 AM",
     confidence: 96.2,
     imageUrl:
-      "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?auto=format&fit=crop&w=400&q=75&fm=webp",
     dotColor: "#0d9488",
     detectedItems: [
       {
@@ -171,7 +171,7 @@ export const INITIAL_LOGGED_MEALS: LoggedMeal[] = [
     time: "3:30 PM",
     confidence: 97.8,
     imageUrl:
-      "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=400&q=75&fm=webp",
     dotColor: "#99f6e4",
     detectedItems: [
       {
@@ -215,7 +215,7 @@ export const EVENING_SUGGESTION = {
   vitaminC: 18,
   sugar: 6,
   imageUrl:
-    "https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=800&q=80",
+    "https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=600&q=75&fm=webp",
   confidence: 97.1,
   detectedItems: [
     {

@@ -1,28 +1,44 @@
-import { useState, useMemo } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 
+import { OverviewHeader } from "@/components/nutrition/OverviewHeader";
+import { ActiveMealCard } from "@/components/nutrition/ActiveMealCard";
+import { DailyMacrosCard } from "@/components/nutrition/DailyMacrosCard";
+import { DailyMicrosCard } from "@/components/nutrition/DailyMicrosCard";
+import { TodayIntakeTimeline } from "@/components/nutrition/TodayIntakeTimeline";
 import {
-  OverviewHeader,
-  ActiveMealCard,
-  DailyMacrosCard,
-  DailyMicrosCard,
-  TodayIntakeTimeline,
-  ScanMealModal,
-  SearchCommandDialog,
-  SettingsModal,
-  AddCustomMealModal,
   DEFAULT_GOALS,
   DEFAULT_MICRO_GOALS,
   INITIAL_BASE_MICROS,
   INITIAL_LOGGED_MEALS,
   EVENING_SUGGESTION,
   SALMON_BOWL_MEAL,
-  type LoggedMeal,
-  type MicrosConsumed,
-  type MacroGoals,
-  type MicroGoals,
-} from "@/components/nutrition";
+} from "@/components/nutrition/dashboard-data";
+import type {
+  LoggedMeal,
+  MicrosConsumed,
+  MacroGoals,
+  MicroGoals,
+} from "@/components/nutrition/dashboard-types";
+import { warmupBackendApi } from "@/lib/api-client";
+
+const ScanMealModal = lazy(() =>
+  import("@/components/nutrition/ScanMealModal").then((m) => ({ default: m.ScanMealModal })),
+);
+const SearchCommandDialog = lazy(() =>
+  import("@/components/nutrition/SearchCommandDialog").then((m) => ({
+    default: m.SearchCommandDialog,
+  })),
+);
+const SettingsModal = lazy(() =>
+  import("@/components/nutrition/SettingsModal").then((m) => ({ default: m.SettingsModal })),
+);
+const AddCustomMealModal = lazy(() =>
+  import("@/components/nutrition/AddCustomMealModal").then((m) => ({
+    default: m.AddCustomMealModal,
+  })),
+);
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -45,6 +61,7 @@ export const Route = createFileRoute("/")({
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "preconnect", href: "https://images.unsplash.com" },
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap",
@@ -64,6 +81,16 @@ const BASE_OFFSET = {
   carbs: 33,
   fat: 24,
 };
+
+const INITIAL_MEALS_TOTAL = INITIAL_LOGGED_MEALS.reduce(
+  (acc, m) => ({
+    calories: acc.calories + m.calories,
+    protein: acc.protein + m.protein,
+    carbs: acc.carbs + m.carbs,
+    fat: acc.fat + m.fat,
+  }),
+  { calories: 0, protein: 0, carbs: 0, fat: 0 },
+);
 
 export function DashboardOverview() {
   const [loggedMeals, setLoggedMeals] = useState<LoggedMeal[]>(INITIAL_LOGGED_MEALS);
@@ -96,97 +123,120 @@ export function DashboardOverview() {
     return DEFAULT_MICRO_GOALS;
   });
 
-  // Search & Modals
+  // Search & Modals (lazy-mounted on first open to keep initial load fast)
   const [searchQuery, setSearchQuery] = useState("");
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isCustomMealOpen, setIsCustomMealOpen] = useState(false);
+  const [mountedModals, setMountedModals] = useState({
+    scan: false,
+    search: false,
+    settings: false,
+    custom: false,
+  });
 
-  // Calculate dynamic totals from logged meals + base
-  const totalCalories = useMemo(() => {
-    if (hasClearedLog || loggedMeals.length === 0) {
-      return loggedMeals.reduce((acc, m) => acc + m.calories, 0);
-    }
-    return (
-      BASE_OFFSET.calories +
-      loggedMeals.reduce((acc, m) => acc + m.calories, 0) -
-      INITIAL_LOGGED_MEALS.reduce((acc, m) => acc + m.calories, 0) +
-      1100
-    );
-  }, [loggedMeals, hasClearedLog]);
+  const openScanModal = useCallback(() => {
+    setMountedModals((m) => (m.scan ? m : { ...m, scan: true }));
+    setIsScanModalOpen(true);
+  }, []);
 
-  const totalProtein = useMemo(() => {
-    if (hasClearedLog || loggedMeals.length === 0) {
-      return loggedMeals.reduce((acc, m) => acc + m.protein, 0);
-    }
-    return (
-      BASE_OFFSET.protein +
-      loggedMeals.reduce((acc, m) => acc + m.protein, 0) -
-      INITIAL_LOGGED_MEALS.reduce((acc, m) => acc + m.protein, 0) +
-      74
-    );
-  }, [loggedMeals, hasClearedLog]);
+  const openSearchDialog = useCallback(() => {
+    setMountedModals((m) => (m.search ? m : { ...m, search: true }));
+    setIsSearchDialogOpen(true);
+  }, []);
 
-  const totalCarbs = useMemo(() => {
-    if (hasClearedLog || loggedMeals.length === 0) {
-      return loggedMeals.reduce((acc, m) => acc + m.carbs, 0);
-    }
-    return (
-      BASE_OFFSET.carbs +
-      loggedMeals.reduce((acc, m) => acc + m.carbs, 0) -
-      INITIAL_LOGGED_MEALS.reduce((acc, m) => acc + m.carbs, 0) +
-      132
-    );
-  }, [loggedMeals, hasClearedLog]);
+  const openSettings = useCallback(() => {
+    setMountedModals((m) => (m.settings ? m : { ...m, settings: true }));
+    setIsSettingsOpen(true);
+  }, []);
 
-  const totalFat = useMemo(() => {
-    if (hasClearedLog || loggedMeals.length === 0) {
-      return loggedMeals.reduce((acc, m) => acc + m.fat, 0);
-    }
-    return (
-      BASE_OFFSET.fat +
-      loggedMeals.reduce((acc, m) => acc + m.fat, 0) -
-      INITIAL_LOGGED_MEALS.reduce((acc, m) => acc + m.fat, 0) +
-      28
-    );
-  }, [loggedMeals, hasClearedLog]);
+  const openCustomMeal = useCallback(() => {
+    setMountedModals((m) => (m.custom ? m : { ...m, custom: true }));
+    setIsCustomMealOpen(true);
+  }, []);
 
-  // Calculate dynamic micronutrients from logged meals + base
-  const totalMicros = useMemo<MicrosConsumed>(() => {
-    const mealMicros = loggedMeals.reduce(
+  // Warm up external backend (e.g. Render free tier) on dashboard mount
+  useEffect(() => {
+    warmupBackendApi();
+  }, []);
+
+  // Global Cmd/Ctrl+K shortcut to open search palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setMountedModals((m) => (m.search ? m : { ...m, search: true }));
+        setIsSearchDialogOpen((open) => !open);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Single-pass calculation of macros & micros from logged meals + base
+  const { totalCalories, totalProtein, totalCarbs, totalFat, totalMicros } = useMemo(() => {
+    const mealSum = loggedMeals.reduce(
       (acc, m) => ({
+        calories: acc.calories + m.calories,
+        protein: acc.protein + m.protein,
+        carbs: acc.carbs + m.carbs,
+        fat: acc.fat + m.fat,
         fiber: acc.fiber + (m.fiber || 0),
         sodium: acc.sodium + (m.sodium || 0),
         potassium: acc.potassium + (m.potassium || 0),
         calcium: acc.calcium + (m.calcium || 0),
         iron: acc.iron + (m.iron || 0),
         vitaminC: acc.vitaminC + (m.vitaminC || 0),
-        sugar: (acc.sugar || 0) + (m.sugar || 0),
+        sugar: acc.sugar + (m.sugar || 0),
       }),
-      { fiber: 0, sodium: 0, potassium: 0, calcium: 0, iron: 0, vitaminC: 0, sugar: 0 }
+      {
+        calories: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        fiber: 0,
+        sodium: 0,
+        potassium: 0,
+        calcium: 0,
+        iron: 0,
+        vitaminC: 0,
+        sugar: 0,
+      },
     );
 
     if (hasClearedLog || loggedMeals.length === 0) {
       return {
-        fiber: Number(mealMicros.fiber.toFixed(1)),
-        sodium: Math.round(mealMicros.sodium),
-        potassium: Math.round(mealMicros.potassium),
-        calcium: Math.round(mealMicros.calcium),
-        iron: Number(mealMicros.iron.toFixed(1)),
-        vitaminC: Math.round(mealMicros.vitaminC),
-        sugar: Math.round(mealMicros.sugar || 0),
+        totalCalories: mealSum.calories,
+        totalProtein: mealSum.protein,
+        totalCarbs: mealSum.carbs,
+        totalFat: mealSum.fat,
+        totalMicros: {
+          fiber: Number(mealSum.fiber.toFixed(1)),
+          sodium: Math.round(mealSum.sodium),
+          potassium: Math.round(mealSum.potassium),
+          calcium: Math.round(mealSum.calcium),
+          iron: Number(mealSum.iron.toFixed(1)),
+          vitaminC: Math.round(mealSum.vitaminC),
+          sugar: Math.round(mealSum.sugar),
+        } satisfies MicrosConsumed,
       };
     }
 
     return {
-      fiber: Number((INITIAL_BASE_MICROS.fiber + mealMicros.fiber).toFixed(1)),
-      sodium: Math.round(INITIAL_BASE_MICROS.sodium + mealMicros.sodium),
-      potassium: Math.round(INITIAL_BASE_MICROS.potassium + mealMicros.potassium),
-      calcium: Math.round(INITIAL_BASE_MICROS.calcium + mealMicros.calcium),
-      iron: Number((INITIAL_BASE_MICROS.iron + mealMicros.iron).toFixed(1)),
-      vitaminC: Math.round(INITIAL_BASE_MICROS.vitaminC + mealMicros.vitaminC),
-      sugar: Math.round((INITIAL_BASE_MICROS.sugar || 0) + (mealMicros.sugar || 0)),
+      totalCalories: BASE_OFFSET.calories + mealSum.calories - INITIAL_MEALS_TOTAL.calories + 1100,
+      totalProtein: BASE_OFFSET.protein + mealSum.protein - INITIAL_MEALS_TOTAL.protein + 74,
+      totalCarbs: BASE_OFFSET.carbs + mealSum.carbs - INITIAL_MEALS_TOTAL.carbs + 132,
+      totalFat: BASE_OFFSET.fat + mealSum.fat - INITIAL_MEALS_TOTAL.fat + 28,
+      totalMicros: {
+        fiber: Number((INITIAL_BASE_MICROS.fiber + mealSum.fiber).toFixed(1)),
+        sodium: Math.round(INITIAL_BASE_MICROS.sodium + mealSum.sodium),
+        potassium: Math.round(INITIAL_BASE_MICROS.potassium + mealSum.potassium),
+        calcium: Math.round(INITIAL_BASE_MICROS.calcium + mealSum.calcium),
+        iron: Number((INITIAL_BASE_MICROS.iron + mealSum.iron).toFixed(1)),
+        vitaminC: Math.round(INITIAL_BASE_MICROS.vitaminC + mealSum.vitaminC),
+        sugar: Math.round((INITIAL_BASE_MICROS.sugar || 0) + mealSum.sugar),
+      } satisfies MicrosConsumed,
     };
   }, [loggedMeals, hasClearedLog]);
 
@@ -328,19 +378,16 @@ export function DashboardOverview() {
           currentDate="Fri, Nov 20"
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onOpenScanModal={() => setIsScanModalOpen(true)}
-          onOpenSearchDialog={() => setIsSearchDialogOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenScanModal={openScanModal}
+          onOpenSearchDialog={openSearchDialog}
+          onOpenSettings={openSettings}
         />
 
         {/* 2x2 Grid Layout with Energy, Macros & Micros */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-7">
           {/* Row 1, Col 1: Active Meal Photo Card with Vision Overlays */}
           <section aria-label="Selected Meal">
-            <ActiveMealCard
-              meal={activeMeal}
-              onScanNewPhoto={() => setIsScanModalOpen(true)}
-            />
+            <ActiveMealCard meal={activeMeal} onScanNewPhoto={openScanModal} />
           </section>
 
           {/* Row 1, Col 2: Daily Energy, Macros & Key Micros */}
@@ -353,7 +400,7 @@ export function DashboardOverview() {
               fatConsumed={totalFat}
               micros={totalMicros}
               microGoals={microGoals}
-              onEditGoals={() => setIsSettingsOpen(true)}
+              onEditGoals={openSettings}
             />
           </section>
 
@@ -362,7 +409,7 @@ export function DashboardOverview() {
             <DailyMicrosCard
               micros={totalMicros}
               goals={microGoals}
-              onEditGoals={() => setIsSettingsOpen(true)}
+              onEditGoals={openSettings}
             />
           </section>
 
@@ -378,44 +425,60 @@ export function DashboardOverview() {
               eveningSuggestion={EVENING_SUGGESTION}
               isEveningSuggestionLogged={isEveningSuggestionLogged}
               onLogEveningSuggestion={handleLogEveningSuggestion}
-              onAddCustomMeal={() => setIsCustomMealOpen(true)}
+              onAddCustomMeal={openCustomMeal}
             />
           </section>
         </div>
       </main>
 
-      {/* Interactive Scan Meal Modal */}
-      <ScanMealModal
-        isOpen={isScanModalOpen}
-        onClose={() => setIsScanModalOpen(false)}
-        onMealScanned={handleMealScanned}
-      />
+      {/* Interactive Scan Meal Modal (lazy-loaded) */}
+      {mountedModals.scan && (
+        <Suspense fallback={null}>
+          <ScanMealModal
+            isOpen={isScanModalOpen}
+            onClose={() => setIsScanModalOpen(false)}
+            onMealScanned={handleMealScanned}
+          />
+        </Suspense>
+      )}
 
-      {/* ⌘K Command Palette / Search Dialog */}
-      <SearchCommandDialog
-        isOpen={isSearchDialogOpen}
-        onClose={() => setIsSearchDialogOpen(false)}
-        meals={loggedMeals}
-        onSelectMeal={(meal) => setActiveMeal(meal)}
-        onOpenScanModal={() => setIsScanModalOpen(true)}
-        onLogEveningSuggestion={handleLogEveningSuggestion}
-      />
+      {/* ⌘K Command Palette / Search Dialog (lazy-loaded) */}
+      {mountedModals.search && (
+        <Suspense fallback={null}>
+          <SearchCommandDialog
+            isOpen={isSearchDialogOpen}
+            onClose={() => setIsSearchDialogOpen(false)}
+            meals={loggedMeals}
+            onSelectMeal={(meal) => setActiveMeal(meal)}
+            onOpenScanModal={openScanModal}
+            onLogEveningSuggestion={handleLogEveningSuggestion}
+          />
+        </Suspense>
+      )}
 
-      {/* Settings & BMI / Metabolic Calculator Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        currentGoals={macroGoals}
-        currentMicroGoals={microGoals}
-        onSaveGoals={handleSaveGoals}
-      />
+      {/* Settings & BMI / Metabolic Calculator Modal (lazy-loaded) */}
+      {mountedModals.settings && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            currentGoals={macroGoals}
+            currentMicroGoals={microGoals}
+            onSaveGoals={handleSaveGoals}
+          />
+        </Suspense>
+      )}
 
-      {/* Add Custom / Manual Meal Modal */}
-      <AddCustomMealModal
-        isOpen={isCustomMealOpen}
-        onClose={() => setIsCustomMealOpen(false)}
-        onAddMeal={handleCustomMealAdded}
-      />
+      {/* Add Custom / Manual Meal Modal (lazy-loaded) */}
+      {mountedModals.custom && (
+        <Suspense fallback={null}>
+          <AddCustomMealModal
+            isOpen={isCustomMealOpen}
+            onClose={() => setIsCustomMealOpen(false)}
+            onAddMeal={handleCustomMealAdded}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

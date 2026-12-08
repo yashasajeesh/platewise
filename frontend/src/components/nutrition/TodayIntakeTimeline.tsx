@@ -153,6 +153,8 @@ export function TodayIntakeTimeline({
                     <img
                       src={meal.imageUrl}
                       alt={meal.name}
+                      loading="lazy"
+                      decoding="async"
                       className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-neutral-100 dark:ring-neutral-800"
                     />
 
