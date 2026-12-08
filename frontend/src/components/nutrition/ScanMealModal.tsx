@@ -164,9 +164,19 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
       });
     } catch (err) {
       console.error("Scan error:", err);
-      setScanError(
-        err instanceof Error ? err.message : "Failed to analyze photo. Please try again.",
-      );
+      let message = "Failed to analyze photo. Please try again.";
+      if (err instanceof Error && err.message) {
+        message = err.message;
+        if (message.trim().startsWith("[")) {
+          try {
+            const parsed = JSON.parse(message) as Array<{ message?: string }>;
+            if (Array.isArray(parsed) && parsed[0]?.message) {
+              message = parsed[0].message;
+            }
+          } catch {}
+        }
+      }
+      setScanError(message);
     } finally {
       setIsScanning(false);
     }

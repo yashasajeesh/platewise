@@ -4,7 +4,7 @@ import { z } from "zod";
 import { analyzeNutritionApi } from "./api-client";
 import { analyzeNutritionPhoto } from "./nutrition.server";
 
-const IMAGE_DATA_URL_PREFIX = /^data:image\/(?:jpeg|png|webp|jpg);base64,/i;
+const IMAGE_DATA_URL_PREFIX = /^data:image\/[a-z0-9.+-]+;base64,/i;
 
 export const analyzeNutrition = createServerFn({ method: "POST" })
   .validator((input) =>
@@ -13,8 +13,8 @@ export const analyzeNutrition = createServerFn({ method: "POST" })
         imageDataUrl: z
           .string()
           .max(12_000_000)
-          .refine((val) => IMAGE_DATA_URL_PREFIX.test(val.slice(0, 48)), {
-            message: "Invalid image data URL",
+          .refine((val) => IMAGE_DATA_URL_PREFIX.test(val.slice(0, 64)), {
+            message: "Unsupported image format. Please upload a JPG, PNG, or WebP photo.",
           }),
       })
       .parse(input),

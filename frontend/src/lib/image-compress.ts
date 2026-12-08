@@ -7,6 +7,7 @@
 const DEFAULT_MAX_DIMENSION = 768;
 const DEFAULT_JPEG_QUALITY = 0.72;
 const SKIP_COMPRESSION_BYTES = 45 * 1024;
+const GEMINI_SAFE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -61,7 +62,10 @@ export async function blobToOptimizedDataUrl(
   const maxDimension = options?.maxDimension ?? DEFAULT_MAX_DIMENSION;
   const quality = options?.quality ?? DEFAULT_JPEG_QUALITY;
 
-  if (typeof document === "undefined" || blob.size <= SKIP_COMPRESSION_BYTES) {
+  const normalizedType = (blob.type || "").toLowerCase();
+  const isSafeMime = GEMINI_SAFE_MIMES.has(normalizedType);
+
+  if (typeof document === "undefined" || (isSafeMime && blob.size <= SKIP_COMPRESSION_BYTES)) {
     return readBlobAsDataUrl(blob);
   }
 
