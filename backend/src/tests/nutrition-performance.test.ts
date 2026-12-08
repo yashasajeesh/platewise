@@ -62,7 +62,7 @@ describe("analyzeNutritionPhoto speed optimizations", () => {
     expect(generateContentMock).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back when thinkingConfig is rejected and caches the fast-config skip", async () => {
+  it("downgrades thinkingLevel to thinkingBudget: 0 while preserving mediaResolution and caches per model", async () => {
     generateContentMock
       .mockRejectedValueOnce(new Error("400 INVALID_ARGUMENT: thinkingLevel not supported"))
       .mockResolvedValueOnce({ text: VALID_JSON })
@@ -72,13 +72,14 @@ describe("analyzeNutritionPhoto speed optimizations", () => {
 
     await analyzeNutritionPhoto("data:image/jpeg;base64,Zmlyc3Q=");
     expect(generateContentMock).toHaveBeenCalledTimes(2);
-    expect(generateContentMock.mock.calls[0]?.[0]?.config?.thinkingConfig).toBeDefined();
-    expect(generateContentMock.mock.calls[1]?.[0]?.config?.thinkingConfig).toBeUndefined();
+    expect(generateContentMock.mock.calls[0]?.[0]?.config?.thinkingConfig?.thinkingLevel).toBe("MINIMAL");
+    expect(generateContentMock.mock.calls[1]?.[0]?.config?.thinkingConfig?.thinkingBudget).toBe(0);
+    expect(generateContentMock.mock.calls[1]?.[0]?.config?.mediaResolution).toBe("MEDIA_RESOLUTION_MEDIUM");
 
-    // Next distinct image should immediately omit thinkingConfig for that model
+    // Next distinct image should immediately use thinkingBudget: 0 for that model
     await analyzeNutritionPhoto("data:image/jpeg;base64,c2Vjb25k");
     expect(generateContentMock).toHaveBeenCalledTimes(3);
-    expect(generateContentMock.mock.calls[2]?.[0]?.config?.thinkingConfig).toBeUndefined();
+    expect(generateContentMock.mock.calls[2]?.[0]?.config?.thinkingConfig?.thinkingBudget).toBe(0);
   });
 
   it("remembers 404 unavailable models and promotes the working model", async () => {

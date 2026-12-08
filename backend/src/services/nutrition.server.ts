@@ -10,23 +10,45 @@ import {
 import { nutritionResponseSchema, sumNutrition } from "../schemas/nutrition-schema.js";
 
 const SYSTEM_INSTRUCTION =
-  "You estimate nutrition from food photos. Identify every visible substantial food on a single dish or multi-item plate such as an Indian thali, and estimate realistic portions from the image. Return only valid JSON with keys isFood (boolean), mealName (string), summary (one short plain-language sentence), and items (array). Each item must have name, serving, calories (integer kcal), proteinGrams, carbsGrams, fatGrams, fiberGrams, sugarGrams (numbers in grams), sodiumMilligrams (integer), and confidence (number from 0 to 1). Include separate foods individually; do not combine distinct bowls or compartments. Skip tiny garnishes. Use 0 for nutrients that cannot reasonably be estimated. If the image does not show food, return isFood false, an empty items array, mealName 'No food detected', and a brief summary. Estimates are approximate, not medical advice.";
+  "Estimate nutrition from food photos. Identify visible substantial foods on a single dish or multi-item plate (up to 8 main items; skip tiny garnishes; keep distinct bowls separate). Return only valid JSON: isFood (boolean), mealName (string), summary (1 short sentence <=15 words), items (array with name, short serving like '1 bowl (~180g)', integer calories, proteinGrams, carbsGrams, fatGrams, fiberGrams, sugarGrams, integer sodiumMilligrams, confidence 0..1). Use 0 if a nutrient cannot be estimated. Non-food: isFood false, items [], mealName 'No food detected', brief summary.";
 
 type AnalyzedNutritionResult = ReturnType<typeof nutritionResponseSchema.parse> & {
   totals: ReturnType<typeof sumNutrition>;
 };
 
+type ThinkingMode = "level" | "budget" | "none";
+type ModelCapability = {
+  thinkingMode: ThinkingMode;
+  useMediaResolution: boolean;
+};
+
 const ANALYSIS_CACHE_TTL_MS = 15 * 60 * 1000;
 const ANALYSIS_CACHE_MAX_ENTRIES = 50;
 const MODEL_COOLDOWN_MS = 60 * 1000;
+const GEMINI_REQUEST_TIMEOUT_MS = 15_000;
 
 let cachedGenAIClient: { apiKey: string; ai: GoogleGenAI } | null = null;
 let lastWorkingModel: string | null = null;
 const unavailableModels = new Set<string>();
 const modelCooldownUntil = new Map<string, number>();
-const modelsWithoutFastConfig = new Set<string>();
+const modelCapabilities = new Map<string, ModelCapability>();
 const analysisCache = new Map<string, { value: AnalyzedNutritionResult; expiresAt: number }>();
 const inFlightAnalyses = new Map<string, Promise<AnalyzedNutritionResult>>();
+
+function getDefaultModelCapability(model: string): ModelCapability {
+  const lower = model.toLowerCase();
+  const thinkingMode: ThinkingMode = lower.includes("2.5") ? "budget" : "level";
+  return { thinkingMode, useMediaResolution: true };
+}
+
+function getModelCapability(model: string): ModelCapability {
+  let cap = modelCapabilities.get(model);
+  if (!cap) {
+    cap = getDefaultModelCapability(model);
+    modelCapabilities.set(model, cap);
+  }
+  return cap;
+}
 
 function getGenAIClient(apiKey: string): GoogleGenAI {
   if (!cachedGenAIClient || cachedGenAIClient.apiKey !== apiKey) {
@@ -204,18 +226,23 @@ function getOrderedCandidateModels(): string[] {
   return ready.length > 0 ? ready : coolingDown;
 }
 
-function buildGenerationConfig(useFastTuning: boolean): GenerateContentConfig {
+function buildGenerationConfig(cap: ModelCapability): GenerateContentConfig {
   const config: GenerateContentConfig = {
     systemInstruction: SYSTEM_INSTRUCTION,
     responseMimeType: "application/json",
     responseSchema: NUTRITION_RESPONSE_SCHEMA,
     temperature: 0.2,
-    maxOutputTokens: 1024,
+    maxOutputTokens: 768,
+    abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
   };
 
-  if (useFastTuning) {
-    // Minimal thinking + medium vision resolution avoids multi-second thinking delays
-    config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+  if (cap.thinkingMode === "level") {
+    config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL, includeThoughts: false };
+  } else if (cap.thinkingMode === "budget") {
+    config.thinkingConfig = { thinkingBudget: 0, includeThoughts: false };
+  }
+
+  if (cap.useMediaResolution) {
     config.mediaResolution = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
   }
 
@@ -283,14 +310,14 @@ export async function analyzeNutritionPhoto(imageDataUrl: string): Promise<Analy
     let content: string | undefined;
 
     for (const model of candidateModels) {
-      let useFastTuning = !modelsWithoutFastConfig.has(model);
+      const cap = getModelCapability(model);
 
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
         try {
           const response = await ai.models.generateContent({
             model,
             contents,
-            config: buildGenerationConfig(useFastTuning),
+            config: buildGenerationConfig(cap),
           });
 
           content = response.text;
@@ -302,17 +329,27 @@ export async function analyzeNutritionPhoto(imageDataUrl: string): Promise<Analy
           lastError = err;
           const errStr = String(err).toLowerCase();
 
-          // If a model doesn't support thinkingLevel/mediaResolution, retry immediately without them
-          if (
-            useFastTuning &&
-            (errStr.includes("thinking") ||
-              errStr.includes("media_resolution") ||
-              errStr.includes("mediaresolution") ||
-              errStr.includes("invalid_argument"))
-          ) {
-            modelsWithoutFastConfig.add(model);
-            useFastTuning = false;
-            continue;
+          // Downgrade only the unsupported fast-config flag and remember per model
+          if (errStr.includes("invalid_argument") || errStr.includes("400")) {
+            if (
+              cap.useMediaResolution &&
+              (errStr.includes("media_resolution") || errStr.includes("mediaresolution"))
+            ) {
+              cap.useMediaResolution = false;
+              continue;
+            }
+            if (cap.thinkingMode === "level") {
+              cap.thinkingMode = "budget";
+              continue;
+            }
+            if (cap.thinkingMode === "budget") {
+              cap.thinkingMode = "none";
+              continue;
+            }
+            if (cap.useMediaResolution) {
+              cap.useMediaResolution = false;
+              continue;
+            }
           }
 
           if (errStr.includes("404") || errStr.includes("not_found")) {
@@ -324,6 +361,8 @@ export async function analyzeNutritionPhoto(imageDataUrl: string): Promise<Analy
           }
 
           if (
+            errStr.includes("timeout") ||
+            errStr.includes("aborted") ||
             errStr.includes("503") ||
             errStr.includes("unavailable") ||
             errStr.includes("429") ||
@@ -335,7 +374,7 @@ export async function analyzeNutritionPhoto(imageDataUrl: string): Promise<Analy
           ) {
             modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_MS);
             console.warn(
-              `[Platewise AI] Model "${model}" unavailable or quota exceeded. Falling back to next candidate...`,
+              `[Platewise AI] Model "${model}" unavailable, timed out, or quota exceeded. Falling back to next candidate...`,
             );
             break;
           }

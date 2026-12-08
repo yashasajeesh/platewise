@@ -25,6 +25,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const preparedDataUrlRef = useRef<Promise<string> | null>(null);
+  const resolvedDataUrlRef = useRef<string | null>(null);
   const inputId = useId();
 
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
@@ -79,6 +80,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
     setPreviewSrc(null);
     setSelectedBlob(null);
     preparedDataUrlRef.current = null;
+    resolvedDataUrlRef.current = null;
     setIsScanning(false);
     setScanError("");
     setAnalysisResult(null);
@@ -89,6 +91,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
     setScanError("");
     setAnalysisResult(null);
     setSelectedBlob(file);
+    resolvedDataUrlRef.current = null;
     preparedDataUrlRef.current = blobToOptimizedDataUrl(file);
     const url = URL.createObjectURL(file);
     setPreviewSrc(url);
@@ -99,6 +102,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
       setScanError("");
       setAnalysisResult(null);
       setPreviewSrc(sampleThali);
+      resolvedDataUrlRef.current = null;
       const res = await fetch(sampleThali);
       const blob = await res.blob();
       setSelectedBlob(blob);
@@ -125,6 +129,7 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
         throw new Error("No image data available to analyze.");
       }
 
+      resolvedDataUrlRef.current = dataUrl;
       const result = await analyze({ data: { imageDataUrl: dataUrl } });
 
       if (!result.isFood) {
@@ -199,7 +204,9 @@ export function ScanMealModal({ isOpen, onClose, onMealScanned }: ScanMealModalP
       sugar: analysisResult.sugar,
       time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       confidence: analysisResult.confidence,
-      imageUrl: previewSrc,
+      imageUrl: previewSrc.startsWith("blob:")
+        ? resolvedDataUrlRef.current || previewSrc
+        : previewSrc,
       dotColor:
         selectedSlot === "Breakfast"
           ? "#0d9488"

@@ -4,9 +4,9 @@
  * so uploads and Gemini vision token ingestion complete dramatically faster.
  */
 
-const DEFAULT_MAX_DIMENSION = 1024;
-const DEFAULT_JPEG_QUALITY = 0.82;
-const SKIP_COMPRESSION_BYTES = 120 * 1024;
+const DEFAULT_MAX_DIMENSION = 768;
+const DEFAULT_JPEG_QUALITY = 0.72;
+const SKIP_COMPRESSION_BYTES = 45 * 1024;
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise<string>((resolve, reject) => {
